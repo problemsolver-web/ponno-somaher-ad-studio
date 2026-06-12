@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 260" fill="white">
+  <!-- P curve - left elegant leaf/flame shape -->
+  <path d="M60 40 C60 40, 45 60, 45 90 C45 120, 60 140, 80 140 C100 140, 110 125, 110 105 C110 85, 100 70, 85 65 C70 60, 60 65, 55 75 C50 85, 52 100, 60 108 C68 116, 78 118, 85 112 C92 106, 90 95, 85 90" stroke="white" stroke-width="4" fill="none" stroke-linecap="round"/>
+  <!-- S curve - right elegant leaf/flame shape -->
+  <path d="M120 50 C135 50, 150 60, 150 78 C150 96, 138 105, 125 105 C112 105, 105 112, 105 122 C105 132, 112 142, 128 142 C144 142, 155 132, 155 118" stroke="white" stroke-width="4" fill="none" stroke-linecap="round"/>
+  <!-- PS Monogram - stylized flowing forms -->
+  <path d="M55 30 C55 30, 40 50, 42 80 C44 110, 65 135, 85 130 C105 125, 108 100, 100 80 C92 60, 72 50, 55 55" fill="white" opacity="0.9"/>
+  <path d="M115 35 C130 35, 148 48, 148 70 C148 92, 132 100, 120 100 C108 100, 100 108, 100 120 C100 132, 112 145, 130 145 C148 145, 158 130, 155 115" stroke="white" stroke-width="5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- Decorative leaf accents -->
+  <path d="M70 25 C75 15, 85 12, 90 18 C85 20, 78 22, 70 25Z" fill="white" opacity="0.6"/>
+  <path d="M140 28 C145 18, 155 15, 158 22 C153 24, 146 26, 140 28Z" fill="white" opacity="0.6"/>
+  <!-- PONNO SOMAHER text -->
+  <text x="100" y="195" text-anchor="middle" font-family="Arial, sans-serif" font-weight="bold" font-size="16" fill="white" letter-spacing="3">PONNO SOMAHER</text>
+  <!-- Tagline -->
+  <text x="100" y="220" text-anchor="middle" font-family="Arial, sans-serif" font-size="9" fill="white" opacity="0.7" letter-spacing="1">AD STUDIO</text>
+</svg>
