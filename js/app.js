@@ -12,6 +12,7 @@ import { render as renderTestimonial } from './modes/testimonial.js';
 import { render as renderCalendar } from './modes/calendar.js';
 import { render as renderAnalytics } from './modes/analytics.js';
 import { render as renderCompetitor } from './modes/competitor.js';
+import { render as renderQuickAd } from './modes/quickad.js';
 
 const modeRenderers = {
   post: renderPost, fbi: renderFbi, special: renderSpecial,
@@ -52,7 +53,7 @@ function renderDashboard() {
       <div class="mode-card-desc">${mode.description}</div>
     </div>
   `).join('');
-  return `<div class="dashboard-title"><h1>Ad Studio</h1><p>Select a mode to create your ad creative</p></div><div class="mode-grid">${cards}</div>`;
+  return `<div class="quick-ad-section"><h2>Create an Ad</h2><p>Drop a product photo, enter the price — get a professional ad instantly</p><div id="quick-ad-container"></div></div><div class="dashboard-title"><h2>Advanced Modes</h2><p>Or choose a specific mode below</p></div><div class="mode-grid">${cards}</div>`;
 }
 
 function renderModeView(modeId) {
@@ -197,6 +198,10 @@ function route() {
     }
   } else {
     content.innerHTML = renderDashboard();
+    const quickAdContainer = document.getElementById('quick-ad-container');
+    if (quickAdContainer) {
+      renderQuickAd(quickAdContainer);
+    }
     document.querySelectorAll('.mode-card').forEach(card => {
       card.addEventListener('click', () => {
         const modeId = card.dataset.mode;
