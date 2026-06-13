@@ -1,6 +1,6 @@
 import { SYSTEM_PROMPT } from '../config.js';
-import { generateText, analyzeImage } from '../api.js';
-import { trackCost, getQuality, isOverBudget } from '../budget.js';
+import { generateText, analyzeImage, editImageWithProduct } from '../api.js';
+import { trackCost, isOverBudget } from '../budget.js';
 import { getMemoryContext } from '../memory.js';
 import { createImageUpload, showToast, markdownToHTML, downloadImage, copyToClipboard } from '../utils.js';
 
@@ -16,14 +16,22 @@ export function render(container) {
         <input type="text" class="form-input" id="quickad-price" placeholder="e.g., 850">
       </div>
       <div class="form-group">
-        <label>Notes (optional)</label>
-        <textarea class="form-textarea" id="quickad-notes" placeholder="Any specific details, offers, or highlights..."></textarea>
+        <label>Offer / Regular Price Note (optional)</label>
+        <textarea class="form-textarea" id="quickad-notes" placeholder="e.g., Regular price 1200 Tk, offer price 850 Tk, or any highlights..."></textarea>
+      </div>
+      <div class="form-group">
+        <label>Format</label>
+        <select class="form-select" id="quickad-format">
+          <option value="1024x1024">Square (1024x1024)</option>
+          <option value="1024x1536">Portrait (1024x1536)</option>
+        </select>
       </div>
       <div class="toggle-wrapper mb-2">
         <div class="toggle" id="quickad-draft-toggle"></div>
-        <span class="toggle-label">Draft Mode (skip AI, show template with placeholders)</span>
+        <span class="toggle-label">Draft Mode (skip image generation, show researched ad copy only)</span>
       </div>
       <button class="btn btn-primary" id="quickad-generate">Create Ad</button>
+      <p class="text-muted mt-2" style="font-size:0.85rem;">High-quality image generation (~$0.17 per ad)</p>
     </div>
     <div id="quickad-results" class="results-container"></div>
   `;
@@ -42,431 +50,188 @@ export function render(container) {
 
   const generateBtn = document.getElementById('quickad-generate');
   generateBtn.addEventListener('click', async () => {
+    // 1. Budget check (skip image gen entirely in draft mode)
     if (!isDraft && isOverBudget()) {
       showToast('Monthly budget exceeded! Adjust in Settings.', 'warning');
       return;
     }
-    const price = document.getElementById('quickad-price').value;
-    const notes = document.getElementById('quickad-notes').value;
+
+    // 2. Validate inputs
+    const price = document.getElementById('quickad-price').value.trim();
+    const notes = document.getElementById('quickad-notes').value.trim();
+    const selectedSize = document.getElementById('quickad-format').value;
     if (!uploadedImage) { showToast('Please upload a product photo', 'error'); return; }
     if (!price) { showToast('Please enter the product price', 'error'); return; }
 
     const results = document.getElementById('quickad-results');
     generateBtn.disabled = true;
-
-    // Draft mode: skip AI calls, use placeholder data
-    if (isDraft) {
-      const placeholderData = {
-        brandName: 'Brand Name',
-        categoryText: 'PRODUCT CATEGORY EXPERT',
-        badgeText: 'NEW ARRIVAL',
-        productName: 'PRODUCT NAME HERE',
-        tagline: 'Tagline Goes Here. Short and Punchy.',
-        benefits: [
-          'First benefit of the product',
-          'Second benefit of the product',
-          'Third benefit of the product',
-          'Fourth benefit of the product',
-          'Fifth benefit of the product'
-        ],
-        keyIngredients: 'Key Ingredient A & Ingredient B',
-        ingredientDesc: 'Description of what these ingredients do for the user.',
-        badges: ['TRUST BADGE 1', 'TRUST BADGE 2', 'TRUST BADGE 3', 'TRUST BADGE 4'],
-        sealText: 'DEDICATED TO REAL RESULTS',
-        ctaText: 'ORDER NOW',
-        closingLine: 'YOUR BEST SELF STARTS HERE!',
-        accentColor: '#d4a853',
-        price: price
-      };
-      renderAdTemplate(results, placeholderData, uploadedImage);
-      generateBtn.disabled = false;
-      return;
-    }
-
     results.innerHTML = '<div class="spinner-overlay"><div><div class="spinner"></div><p class="spinner-text">Analyzing product...</p></div></div>';
 
     try {
-      // Step 1: Analyze the product image
-      const analysisPrompt = `Identify this product completely and research it online to provide maximum detail:
+      // 3. Step 1 - identify & research the product from its photo
+      const analysisPrompt = `Identify and research this product in as much detail as possible:
 - Brand name (exact)
 - Product name (exact, full name)
-- Product type and category
-- Brand's area of expertise (e.g., "Pore Care Expert", "Skincare Specialist")
-- Visible claims on packaging
-- ALL key ingredients (active ingredients especially)
-- Full list of benefits (at least 5-6 specific benefits)
+- Product type / category
+- ALL key ingredients (especially active ingredients)
+- 5-6 specific, customer-friendly benefits
 - What problems does this product solve?
 - Who is the target audience?
-- Packaging colors (primary and accent colors, hex codes if possible)
-- Any unique selling points or differentiators
-- Product texture/form (cream, gel, serum, powder, etc.)
+- Packaging colors (primary and accent, with hex codes if possible)
 Price: Tk ${price}. ${notes ? 'Additional context: ' + notes : ''}
 
-Be as detailed and specific as possible. Research the brand and product online to fill in any information not visible on the packaging.`;
+Research the brand and product online to fill in anything not visible on the packaging. Be specific and detailed.`;
       const analysis = await analyzeImage(uploadedImage, analysisPrompt);
       trackCost('vision', { mode: 'quickad' });
 
-      results.querySelector('.spinner-text').textContent = 'Generating ad data...';
+      results.querySelector('.spinner-text').textContent = 'Designing your ad...';
 
-      // Step 2: Generate structured ad data
+      // 4. Step 2 - generate structured, parseable ad data + ad copy
       const memoryContext = getMemoryContext();
       const messages = [
         { role: 'system', content: SYSTEM_PROMPT + memoryContext },
-        { role: 'user', content: `Based on the following product analysis, provide ALL the structured data needed for a professional product advertisement poster for Ponno Somaher store.
+        { role: 'user', content: `Research and design a complete premium advertisement for this product, to be sold at the "Ponno Somaher" cosmetics store in Bangladesh.
 
-Product Analysis: ${analysis}
+Product Analysis (from vision): ${analysis}
 Price: Tk ${price}
-${notes ? 'Additional notes: ' + notes : ''}
+${notes ? 'Offer / pricing notes: ' + notes : ''}
 
-You MUST respond with STRUCTURED DATA in this EXACT format (use these exact labels so I can parse them). Fill in every field with SPECIFIC, RESEARCHED content:
+Respond with STRUCTURED DATA using these EXACT labels, each on its OWN single line (do NOT add line breaks within a field) so the values can be parsed automatically:
 
-BRAND_NAME: [exact brand name]
-CATEGORY_TEXT: [brand expertise line, e.g., "PORE CARE EXPERT" or "SKINCARE SPECIALIST"]
-BADGE_TEXT: [one of: NEW ARRIVAL, BESTSELLER, 100% NATURAL, DERMATOLOGIST TESTED, etc.]
-PRODUCT_NAME: [full product name, exactly as it should appear on the ad - keep it short, max 3-4 words]
-TAGLINE: [punchy tagline, e.g., "Deep Cleanse. Pore Care. Visible Smoothness."]
-BENEFIT_1: [specific benefit, customer-friendly language]
-BENEFIT_2: [specific benefit]
-BENEFIT_3: [specific benefit]
-BENEFIT_4: [specific benefit]
-BENEFIT_5: [specific benefit]
-KEY_INGREDIENTS: [main 1-2 active ingredients]
-INGREDIENT_DESCRIPTION: [one sentence about what these ingredients do]
-BADGE_ICON_1: [trust badge label, e.g., "DEEP PORE CLEANSING"]
-BADGE_ICON_2: [trust badge label, e.g., "BLACKHEAD CARE"]
-BADGE_ICON_3: [trust badge label, e.g., "OIL CONTROL"]
-BADGE_ICON_4: [trust badge label, e.g., "ALL SKIN TYPES"]
-SEAL_TEXT: [circular seal text, e.g., "DEDICATED TO REAL RESULTS"]
-CTA_TEXT: [call to action, e.g., "ORDER NOW"]
-CLOSING_LINE: [motivational line, e.g., "CLEAR PORES, CONFIDENT YOU!"]
-ACCENT_COLOR: [hex color that matches the product packaging, e.g., #2ecc71]` }
+BRAND_NAME: <exact brand name>
+PRODUCT_NAME: <full product name, keep it short>
+TAGLINE: <punchy tagline>
+BENEFIT_1: <specific customer-friendly benefit>
+BENEFIT_2: <specific customer-friendly benefit>
+BENEFIT_3: <specific customer-friendly benefit>
+BENEFIT_4: <specific customer-friendly benefit>
+BENEFIT_5: <specific customer-friendly benefit>
+BENEFIT_6: <specific customer-friendly benefit>
+KEY_INGREDIENTS: <main active ingredients>
+BADGE_1: <short trust badge label>
+BADGE_2: <short trust badge label>
+BADGE_3: <short trust badge label>
+BADGE_4: <short trust badge label>
+CTA_TEXT: <call to action, e.g., Order Now>
+ACCENT_COLOR: <hex color matching the product packaging, e.g., #2ecc71>
+SCENE_DESCRIPTION: <one single line vividly describing themed background elements that suit THIS product — e.g., for a cooling cucumber skincare: fresh cucumber slices, ice cubes, water splashes, cool blue tones>
+PRICE_TEXT: <a formatted price line; if the notes mention an offer, format as the regular price struck through plus the offer price, otherwise just the price in Tk>
+
+Then, after all the structured fields, output a line containing exactly:
+---AD COPY---
+followed by an engaging Instagram caption for this product plus 15-20 relevant hashtags.` }
       ];
       const creative = await generateText(messages);
       trackCost('text', { mode: 'quickad' });
 
-      // Parse structured data from AI response
+      // 5. Parse each structured field
       const parseField = (label) => {
-        const regex = new RegExp(`${label}:\\s*(.+?)(?:\\n|$)`, 'i');
-        const match = creative.match(regex);
-        return match ? match[1].trim() : '';
+        const m = creative.match(new RegExp(label + ':\\s*(.+?)(?:\\n|$)', 'i'));
+        return m ? m[1].trim() : '';
       };
 
-      const adData = {
-        brandName: parseField('BRAND_NAME') || 'Brand',
-        categoryText: parseField('CATEGORY_TEXT') || 'PREMIUM QUALITY',
-        badgeText: parseField('BADGE_TEXT') || 'NEW ARRIVAL',
-        productName: parseField('PRODUCT_NAME') || 'Product',
-        tagline: parseField('TAGLINE') || 'Premium Quality. Trusted Results.',
-        benefits: [
-          parseField('BENEFIT_1') || 'Premium formulation',
-          parseField('BENEFIT_2') || 'Visible results',
-          parseField('BENEFIT_3') || 'Gentle on skin',
-          parseField('BENEFIT_4') || 'Long-lasting effect',
-          parseField('BENEFIT_5') || 'Dermatologist recommended'
-        ],
-        keyIngredients: parseField('KEY_INGREDIENTS') || 'Active ingredients',
-        ingredientDesc: parseField('INGREDIENT_DESCRIPTION') || 'Scientifically formulated for best results',
-        badges: [
-          parseField('BADGE_ICON_1') || 'PREMIUM QUALITY',
-          parseField('BADGE_ICON_2') || 'TESTED & PROVEN',
-          parseField('BADGE_ICON_3') || 'GENTLE FORMULA',
-          parseField('BADGE_ICON_4') || 'ALL SKIN TYPES'
-        ],
-        sealText: parseField('SEAL_TEXT') || 'DEDICATED TO REAL RESULTS',
-        ctaText: parseField('CTA_TEXT') || 'ORDER NOW',
-        closingLine: parseField('CLOSING_LINE') || 'YOUR BEST SELF STARTS HERE!',
-        accentColor: parseField('ACCENT_COLOR') || '#d4a853',
-        price: price
-      };
+      const adCopyParts = creative.split(/---\s*AD COPY\s*---/i);
+      const adCopy = adCopyParts.length > 1 ? adCopyParts[1].trim() : '';
 
-      // Step 3: Render the HTML ad template
-      renderAdTemplate(results, adData, uploadedImage);
+      const brandName = parseField('BRAND_NAME') || 'Premium Brand';
+      const productName = parseField('PRODUCT_NAME') || 'Signature Product';
+      const tagline = parseField('TAGLINE') || 'Premium Quality. Trusted Results.';
+      const b1 = parseField('BENEFIT_1') || 'Visible results you can feel';
+      const b2 = parseField('BENEFIT_2') || 'Gentle, premium formulation';
+      const b3 = parseField('BENEFIT_3') || 'Suitable for everyday use';
+      const b4 = parseField('BENEFIT_4') || '';
+      const b5 = parseField('BENEFIT_5') || '';
+      const b6 = parseField('BENEFIT_6') || '';
+      const keyIngredients = parseField('KEY_INGREDIENTS') || 'Premium active ingredients';
+      const bg1 = parseField('BADGE_1') || '100% Authentic';
+      const bg2 = parseField('BADGE_2') || 'Dermatologist Tested';
+      const bg3 = parseField('BADGE_3') || 'Premium Quality';
+      const bg4 = parseField('BADGE_4') || '';
+      const ctaText = parseField('CTA_TEXT') || 'Order Now';
+      const accentColor = parseField('ACCENT_COLOR') || '#d4a853';
+      const sceneDescription = parseField('SCENE_DESCRIPTION') || 'A clean, premium studio backdrop with soft gradients, subtle complementary props, and warm professional lighting.';
+      const priceText = parseField('PRICE_TEXT') || `Tk ${price}`;
+
+      // 6. Draft mode: show the researched data + ad copy as text only (no image)
+      if (isDraft) {
+        const benefitsMd = [b1, b2, b3, b4, b5, b6].filter(Boolean).map(b => `- ${b}`).join('\n');
+        const badgesMd = [bg1, bg2, bg3, bg4].filter(Boolean).join(', ');
+        const draftMd = `**${brandName} — ${productName}**
+
+*${tagline}*
+
+**Key Benefits:**
+${benefitsMd}
+
+**Key Ingredients:** ${keyIngredients}
+
+**Trust Badges:** ${badgesMd}
+
+**Price:** ${priceText}
+
+**Call to Action:** ${ctaText}
+
+**Accent Color:** ${accentColor}
+
+**Scene Concept:** ${sceneDescription}`;
+
+        results.innerHTML = `
+          <div class="result-item">
+            <span class="draft-badge">Draft — no image generated</span>
+            <div class="result-text">${markdownToHTML(draftMd)}</div>
+            <div class="result-text" style="margin-top:16px;"><strong>Ad Copy</strong>${markdownToHTML(adCopy)}</div>
+            <div class="result-actions"><button class="btn btn-sm btn-secondary" id="quickad-copy">Copy Ad Copy</button></div>
+          </div>`;
+        results.querySelector('#quickad-copy')?.addEventListener('click', () => copyToClipboard(adCopy));
+        return;
+      }
+
+      // 7. Step 3 - composite the actual product photo into a designed ad scene
+      results.querySelector('.spinner-text').textContent = 'Generating final image (this takes ~30s)...';
+
+      const benefitsList = [b1, b2, b3, b4, b5, b6].filter(Boolean).join('; ');
+      const badgesList = [bg1, bg2, bg3, bg4].filter(Boolean).join(', ');
+      const imgPrompt = `Using the provided product photo, create a professional, high-end product advertisement (social media post) for "Ponno Somaher" cosmetics store.
+
+Keep the ACTUAL product from the photo as the hero — do not alter or redesign the product packaging, but place it beautifully into a designed promotional scene.
+
+LAYOUT:
+- Headline at top: "${brandName} ${productName}" in large bold text
+- Tagline below headline: "${tagline}"
+- A benefits panel listing these with small line icons: ${benefitsList}
+- Key ingredients callout: ${keyIngredients}
+- Price block displayed prominently: "${priceText}"
+- A row of small trust badges at the bottom: ${badgesList}
+- "Ponno Somaher" branding with a "PS" monogram in a corner and the line "To Decorate Life Everyday"
+- A clear call-to-action: "${ctaText}"
+
+SCENE & STYLE:
+${sceneDescription}
+Accent color palette around ${accentColor}. Professional studio product photography, themed background elements relevant to the product, clean modern typography with ALL text crisp and perfectly readable, premium e-commerce advertisement aesthetic, balanced and polished composition.`;
+
+      const result = await editImageWithProduct(uploadedImage, imgPrompt, selectedSize, 'high');
+      trackCost('image_gpt', { quality: 'high', size: selectedSize, mode: 'quickad' });
+
+      // 8. Show generated image + download + ad copy with copy button
+      results.innerHTML = `
+        <div class="result-item">
+          <img src="${result.data}" alt="Generated Ad">
+          <div class="result-actions"><button class="btn btn-sm btn-secondary" id="quickad-download">Download as Image</button></div>
+          <div class="result-text"><strong>Ad Copy</strong>${markdownToHTML(adCopy)}</div>
+          <div class="result-actions"><button class="btn btn-sm btn-secondary" id="quickad-copy">Copy Ad Copy</button></div>
+        </div>`;
+
+      results.querySelector('#quickad-download')?.addEventListener('click', () => {
+        const img = results.querySelector('img');
+        if (img) downloadImage(img.src, 'ponno-somaher-ad.png');
+      });
+      results.querySelector('#quickad-copy')?.addEventListener('click', () => copyToClipboard(adCopy));
 
     } catch (err) {
       results.innerHTML = '';
       showToast(err.message, 'error');
     } finally {
       generateBtn.disabled = false;
-    }
-  });
-}
-
-function renderAdTemplate(container, data, productImageSrc) {
-  const { brandName, categoryText, badgeText, productName, tagline, benefits, keyIngredients, ingredientDesc, badges, sealText, ctaText, closingLine, accentColor, price } = data;
-
-  // Calculate display scale to fit viewport
-  const displayScale = 0.45;
-  const templateWidth = 1080;
-  const templateHeight = 1350;
-  const displayWidth = Math.round(templateWidth * displayScale);
-  const displayHeight = Math.round(templateHeight * displayScale);
-
-  // SVG check icon for benefits
-  const checkIcon = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" style="min-width:18px;min-height:18px;"><circle cx="12" cy="12" r="11" stroke="${accentColor}" stroke-width="2" fill="none"/><path d="M7 12l3 3 7-7" stroke="${accentColor}" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
-
-  const benefitsHtml = benefits.map(b => `
-    <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px;">
-      ${checkIcon}
-      <span style="font-family:'Inter',sans-serif;font-size:16px;color:#ffffff;line-height:1.3;">${b}</span>
-    </div>
-  `).join('');
-
-  const badgesHtml = badges.map(b => `
-    <div style="display:flex;flex-direction:column;align-items:center;gap:4px;flex:1;">
-      <div style="width:36px;height:36px;border-radius:50%;border:2px solid ${accentColor};display:flex;align-items:center;justify-content:center;">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none"><path d="M5 13l4 4L19 7" stroke="${accentColor}" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
-      </div>
-      <span style="font-family:'Inter',sans-serif;font-size:9px;color:#cccccc;text-align:center;text-transform:uppercase;letter-spacing:0.5px;max-width:100px;">${b}</span>
-    </div>
-  `).join('');
-
-  const templateHtml = `
-    <div id="quickad-template" style="
-      width:${templateWidth}px;
-      height:${templateHeight}px;
-      position:relative;
-      overflow:hidden;
-      background:linear-gradient(160deg, #1a1a1a 0%, #2d2d2d 50%, #1f1f1f 100%);
-      font-family:'Inter',sans-serif;
-      box-sizing:border-box;
-      padding:50px;
-    ">
-      <!-- Diagonal line pattern overlay -->
-      <div style="
-        position:absolute;
-        top:0;left:0;right:0;bottom:0;
-        background:repeating-linear-gradient(
-          45deg,
-          transparent,
-          transparent 30px,
-          rgba(255,255,255,0.02) 30px,
-          rgba(255,255,255,0.02) 31px
-        );
-        pointer-events:none;
-      "></div>
-
-      <!-- PONNO SOMAHER watermark text -->
-      <div style="
-        position:absolute;
-        top:50%;left:50%;
-        transform:translate(-50%,-50%) rotate(-30deg);
-        font-family:'Inter',sans-serif;
-        font-size:120px;
-        font-weight:900;
-        color:rgba(255,255,255,0.03);
-        white-space:nowrap;
-        pointer-events:none;
-        letter-spacing:20px;
-      ">PONNO SOMAHER</div>
-
-      <!-- Brand name top-left -->
-      <div style="position:relative;z-index:2;">
-        <div style="font-family:'Inter',sans-serif;font-size:22px;font-weight:700;color:#ffffff;letter-spacing:1px;">${brandName}</div>
-        <div style="font-family:'Inter',sans-serif;font-size:13px;font-weight:500;color:#aaaaaa;letter-spacing:2px;margin-top:4px;text-transform:uppercase;">${categoryText}</div>
-        <div style="
-          display:inline-block;
-          margin-top:12px;
-          padding:6px 18px;
-          background:${accentColor};
-          border-radius:20px;
-          font-family:'Inter',sans-serif;
-          font-size:11px;
-          font-weight:700;
-          color:#ffffff;
-          letter-spacing:1.5px;
-          text-transform:uppercase;
-        ">${badgeText}</div>
-      </div>
-
-      <!-- Circular seal top-right -->
-      <div style="
-        position:absolute;
-        top:40px;right:40px;
-        width:100px;height:100px;
-        border-radius:50%;
-        border:3px solid ${accentColor};
-        display:flex;
-        align-items:center;
-        justify-content:center;
-        text-align:center;
-        z-index:3;
-      ">
-        <span style="font-family:'Inter',sans-serif;font-size:9px;font-weight:700;color:${accentColor};letter-spacing:0.5px;text-transform:uppercase;padding:8px;line-height:1.3;">${sealText}</span>
-      </div>
-
-      <!-- Product name headline -->
-      <div style="
-        position:relative;
-        z-index:2;
-        margin-top:30px;
-        max-width:550px;
-      ">
-        <div style="font-family:'Inter',sans-serif;font-size:52px;font-weight:900;color:#ffffff;line-height:1.1;letter-spacing:-1px;text-transform:uppercase;">${productName}</div>
-        <div style="font-family:'Inter',sans-serif;font-size:16px;color:${accentColor};margin-top:12px;font-style:italic;font-weight:400;">"${tagline}"</div>
-      </div>
-
-      <!-- Product image on right side -->
-      <div style="
-        position:absolute;
-        top:200px;
-        right:40px;
-        width:400px;
-        height:550px;
-        display:flex;
-        align-items:center;
-        justify-content:center;
-        z-index:2;
-      ">
-        <img src="${productImageSrc}" style="
-          max-width:100%;
-          max-height:100%;
-          object-fit:contain;
-          filter:drop-shadow(0 20px 40px rgba(0,0,0,0.5));
-          border-radius:8px;
-        " crossorigin="anonymous" />
-      </div>
-
-      <!-- KEY BENEFITS section -->
-      <div style="position:relative;z-index:2;margin-top:30px;max-width:500px;">
-        <div style="
-          font-family:'Inter',sans-serif;
-          font-size:12px;
-          font-weight:700;
-          color:${accentColor};
-          letter-spacing:2px;
-          margin-bottom:14px;
-          padding-bottom:8px;
-          border-bottom:2px solid ${accentColor};
-          display:inline-block;
-        ">KEY BENEFITS</div>
-        ${benefitsHtml}
-      </div>
-
-      <!-- INFUSED WITH section -->
-      <div style="position:relative;z-index:2;margin-top:24px;max-width:500px;">
-        <div style="font-family:'Inter',sans-serif;font-size:12px;font-weight:700;color:${accentColor};letter-spacing:2px;margin-bottom:8px;">INFUSED WITH</div>
-        <div style="font-family:'Inter',sans-serif;font-size:18px;font-weight:700;color:#ffffff;">${keyIngredients}</div>
-        <div style="font-family:'Inter',sans-serif;font-size:13px;color:#aaaaaa;margin-top:4px;">${ingredientDesc}</div>
-      </div>
-
-      <!-- PRICE section -->
-      <div style="position:relative;z-index:2;margin-top:24px;">
-        <div style="
-          display:inline-block;
-          background:rgba(255,255,255,0.05);
-          border:1px solid rgba(255,255,255,0.1);
-          border-radius:8px;
-          padding:12px 24px;
-        ">
-          <span style="font-family:'Inter',sans-serif;font-size:13px;color:#aaaaaa;letter-spacing:1px;">PRICE: </span>
-          <span style="font-family:'Inter',sans-serif;font-size:36px;font-weight:900;color:#ffffff;">${price}</span>
-          <span style="font-family:'Inter',sans-serif;font-size:18px;font-weight:500;color:#aaaaaa;"> Tk</span>
-        </div>
-      </div>
-
-      <!-- Bottom strip -->
-      <div style="
-        position:absolute;
-        bottom:0;left:0;right:0;
-        padding:20px 50px 30px;
-        background:linear-gradient(180deg, transparent, rgba(0,0,0,0.6));
-        z-index:3;
-      ">
-        <!-- Trust badges row + CTA -->
-        <div style="display:flex;align-items:center;gap:12px;margin-bottom:14px;">
-          ${badgesHtml}
-          <div style="
-            margin-left:auto;
-            padding:12px 28px;
-            background:${accentColor};
-            border-radius:25px;
-            font-family:'Inter',sans-serif;
-            font-size:13px;
-            font-weight:700;
-            color:#ffffff;
-            letter-spacing:1px;
-            white-space:nowrap;
-          ">${ctaText} &gt;</span></div>
-        </div>
-        <!-- Closing line -->
-        <div style="text-align:center;font-family:'Inter',sans-serif;font-size:12px;color:#888888;letter-spacing:2px;text-transform:uppercase;">${closingLine}</div>
-      </div>
-    </div>
-  `;
-
-  container.innerHTML = `
-    <div class="result-item">
-      <div style="margin-bottom:16px;">
-        <button class="btn btn-primary" id="quickad-download">Download as Image</button>
-      </div>
-      <div id="quickad-preview" style="
-        width:${displayWidth}px;
-        height:${displayHeight}px;
-        overflow:hidden;
-        border-radius:8px;
-        box-shadow:0 8px 32px rgba(0,0,0,0.4);
-        margin:0 auto;
-      ">
-        <div id="quickad-template-wrapper" style="
-          transform:scale(${displayScale});
-          transform-origin:top left;
-        ">
-          ${templateHtml}
-        </div>
-      </div>
-    </div>
-  `;
-
-  // Download button handler
-  document.getElementById('quickad-download').addEventListener('click', async () => {
-    const downloadBtn = document.getElementById('quickad-download');
-    downloadBtn.disabled = true;
-    downloadBtn.textContent = 'Rendering...';
-
-    try {
-      const templateEl = document.getElementById('quickad-template');
-      const wrapper = document.getElementById('quickad-template-wrapper');
-
-      // Temporarily remove scale transform for full-size render
-      const originalTransform = wrapper.style.transform;
-      wrapper.style.transform = 'none';
-
-      // Also temporarily expand the preview container
-      const preview = document.getElementById('quickad-preview');
-      const originalWidth = preview.style.width;
-      const originalHeight = preview.style.height;
-      const originalOverflow = preview.style.overflow;
-      preview.style.width = templateWidth + 'px';
-      preview.style.height = templateHeight + 'px';
-      preview.style.overflow = 'visible';
-
-      const canvas = await html2canvas(templateEl, {
-        width: templateWidth,
-        height: templateHeight,
-        scale: 1,
-        useCORS: true,
-        allowTaint: true,
-        backgroundColor: '#1a1a1a'
-      });
-
-      // Restore transforms
-      wrapper.style.transform = originalTransform;
-      preview.style.width = originalWidth;
-      preview.style.height = originalHeight;
-      preview.style.overflow = originalOverflow;
-
-      // Download as PNG
-      const link = document.createElement('a');
-      link.download = 'ponno-somaher-ad.png';
-      link.href = canvas.toDataURL('image/png');
-      link.click();
-
-      showToast('Ad image downloaded!', 'success');
-    } catch (err) {
-      showToast('Download failed: ' + err.message, 'error');
-    } finally {
-      downloadBtn.disabled = false;
-      downloadBtn.textContent = 'Download as Image';
     }
   });
 }

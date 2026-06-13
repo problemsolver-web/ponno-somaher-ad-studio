@@ -161,3 +161,44 @@ export async function generateImage(prompt, size = '1024x1024', quality = 'mediu
     };
   }
 }
+
+function dataURLtoBlob(dataURL) {
+  const [header, base64] = dataURL.split(',');
+  const mime = header.match(/:(.*?);/)[1];
+  const binary = atob(base64);
+  const array = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) array[i] = binary.charCodeAt(i);
+  return new Blob([array], { type: mime });
+}
+
+export async function editImageWithProduct(base64Image, prompt, size = '1024x1024', quality = 'high') {
+  const key = getApiKey();
+  if (!key) throw new Error('API key not configured. Please set your OpenAI API key in Settings.');
+
+  const blob = dataURLtoBlob(base64Image);
+  const formData = new FormData();
+  formData.append('model', 'gpt-image-1');
+  formData.append('image', blob, 'product.png');
+  formData.append('prompt', prompt);
+  formData.append('size', size);
+  formData.append('quality', quality);
+  formData.append('n', '1');
+
+  const response = await fetch(`${API_BASE}/images/edits`, {
+    method: 'POST',
+    headers: { 'Authorization': `Bearer ${key}` },
+    body: formData
+  });
+
+  if (!response.ok) {
+    const error = await response.json().catch(() => ({}));
+    const msg = error.error?.message || '';
+    if (response.status === 403 || /verif|organization|access/i.test(msg)) {
+      throw new Error('gpt-image-1 requires a verified OpenAI organization. Verify your org at platform.openai.com/settings/organization/general (takes ~15 min), then try again.');
+    }
+    throw new Error(msg || `Image generation failed: ${response.status}`);
+  }
+
+  const data = await response.json();
+  return { model: 'gpt-image-1', data: `data:image/png;base64,${data.data[0].b64_json}` };
+}
