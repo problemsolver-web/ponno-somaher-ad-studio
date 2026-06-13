@@ -56,36 +56,65 @@ export function render(container) {
     results.innerHTML = '<div class="spinner-overlay"><div><div class="spinner"></div><p class="spinner-text">Analyzing product...</p></div></div>';
 
     try {
-      // Step 1: Analyze the product image
-      const analysisPrompt = `Identify this product completely: brand name, product name, type, category, visible claims, ingredients if visible, packaging colors, and any unique selling points. Price: Tk ${price}. ${notes ? 'Additional context: ' + notes : ''}`;
+      // Step 1: Analyze the product image + research product details
+      const analysisPrompt = `Identify this product completely and research it online to provide maximum detail:
+- Brand name (exact)
+- Product name (exact, full name)
+- Product type and category
+- Brand's area of expertise (e.g., "Pore Care Expert", "Skincare Specialist")
+- Visible claims on packaging
+- ALL key ingredients (active ingredients especially)
+- Full list of benefits (at least 5-6 specific benefits)
+- What problems does this product solve?
+- Who is the target audience?
+- Packaging colors (primary and accent colors, hex codes if possible)
+- Any unique selling points or differentiators
+- Product texture/form (cream, gel, serum, powder, etc.)
+Price: Tk ${price}. ${notes ? 'Additional context: ' + notes : ''}
+
+Be as detailed and specific as possible. Research the brand and product online to fill in any information not visible on the packaging.`;
       const analysis = await analyzeImage(uploadedImage, analysisPrompt);
       trackCost('vision', { mode: 'quickad' });
 
       results.querySelector('.spinner-text').textContent = 'Creating ad copy...';
 
-      // Step 2: Generate ad copy + image prompt
+      // Step 2: Generate structured ad data + ad copy
       const memoryContext = getMemoryContext();
       const messages = [
         { role: 'system', content: SYSTEM_PROMPT + memoryContext },
-        { role: 'user', content: `Create a professional Instagram post ad (1080x1350 vertical) for this product.
+        { role: 'user', content: `Based on the following product analysis, provide ALL the data needed for a DENSE, information-rich product advertisement poster (1080x1350 vertical format) for Ponno Somaher store.
 
 Product Analysis: ${analysis}
 Price: Tk ${price}
 ${notes ? 'Additional notes: ' + notes : ''}
 
-Requirements for the ad image:
-- Product hero shot prominently on the right side
-- Brand name + product name as the headline
-- 3-4 key benefits with icons on the left side
-- Price in Tk displayed prominently at the bottom
-- CTA button ("SHOP NOW" or "ORDER NOW")
-- Ponno Somaher PS logo branding (watermark in background + small logo footer)
-- Dark warm background matching the store aesthetic (dark wood texture, diagonal patterns, warm lighting)
-- Accent color auto-adapted from the product packaging colors
+You MUST respond with STRUCTURED DATA in this EXACT format (use these exact labels so I can parse them). Fill in every field with SPECIFIC, RESEARCHED content -- no generic placeholders:
 
-Provide:
-1. Complete ad copy text (headline, benefits, CTA text, hashtags)
-2. A detailed image generation prompt for creating this exact ad creative` }
+BRAND_NAME: [exact brand name]
+CATEGORY_TEXT: [brand expertise line, e.g., "PORE CARE EXPERT" or "SKINCARE SPECIALIST"]
+BADGE_TEXT: [one of: NEW ARRIVAL, BESTSELLER, 100% NATURAL, DERMATOLOGIST TESTED, etc.]
+PRODUCT_NAME: [full product name, exactly as it should appear on the ad]
+TAGLINE: [2-4 word punchy tagline, e.g., "Deep Cleanse. Pore Care. Visible Smoothness."]
+BENEFIT_1: [specific benefit, customer-friendly language]
+BENEFIT_2: [specific benefit]
+BENEFIT_3: [specific benefit]
+BENEFIT_4: [specific benefit]
+BENEFIT_5: [specific benefit]
+KEY_INGREDIENTS: [main 1-2 active ingredients with brief description]
+INGREDIENT_DESCRIPTION: [one sentence about what these ingredients do]
+BADGE_ICON_1: [trust badge label, e.g., "DEEP PORE CLEANSING"]
+BADGE_ICON_2: [trust badge label, e.g., "BLACKHEAD CARE"]
+BADGE_ICON_3: [trust badge label, e.g., "OIL CONTROL"]
+BADGE_ICON_4: [trust badge label, e.g., "SUITABLE FOR ALL SKIN TYPES"]
+SEAL_TEXT: [circular seal text, e.g., "DEDICATED TO REAL RESULTS"]
+CTA_TEXT: [call to action, e.g., "ORDER NOW"]
+CLOSING_LINE: [motivational line, e.g., "CLEAR PORES, CONFIDENT YOU!"]
+ACCENT_COLOR: [hex color from product packaging, e.g., #2ecc71]
+PRODUCT_DESCRIPTION: [brief physical description of the product for image generation - shape, color, type of container]
+
+After the structured data, also provide:
+---AD COPY---
+Complete Instagram caption with headline, key points, hashtags, and CTA for the post description.` }
       ];
       const creative = await generateText(messages);
       trackCost('text', { mode: 'quickad' });
@@ -94,9 +123,88 @@ Provide:
       if (!isDraft) {
         results.querySelector('.spinner-text').textContent = 'Generating ad image...';
 
-        // Step 3: Generate the ad image (1024x1536 vertical - Instagram post style)
+        // Parse structured data from AI response
+        const parseField = (label) => {
+          const regex = new RegExp(`${label}:\\s*(.+?)(?:\\n|$)`, 'i');
+          const match = creative.match(regex);
+          return match ? match[1].trim() : '';
+        };
+
+        const brandName = parseField('BRAND_NAME') || 'Brand';
+        const categoryText = parseField('CATEGORY_TEXT') || 'PREMIUM QUALITY';
+        const badgeText = parseField('BADGE_TEXT') || 'NEW ARRIVAL';
+        const productName = parseField('PRODUCT_NAME') || 'Product';
+        const tagline = parseField('TAGLINE') || 'Premium Quality. Trusted Results.';
+        const benefit1 = parseField('BENEFIT_1') || 'Premium formulation';
+        const benefit2 = parseField('BENEFIT_2') || 'Visible results';
+        const benefit3 = parseField('BENEFIT_3') || 'Gentle on skin';
+        const benefit4 = parseField('BENEFIT_4') || 'Long-lasting effect';
+        const benefit5 = parseField('BENEFIT_5') || 'Dermatologist recommended';
+        const keyIngredients = parseField('KEY_INGREDIENTS') || 'Active ingredients';
+        const ingredientDesc = parseField('INGREDIENT_DESCRIPTION') || 'Scientifically formulated for best results';
+        const badge1 = parseField('BADGE_ICON_1') || 'PREMIUM QUALITY';
+        const badge2 = parseField('BADGE_ICON_2') || 'TESTED & PROVEN';
+        const badge3 = parseField('BADGE_ICON_3') || 'GENTLE FORMULA';
+        const badge4 = parseField('BADGE_ICON_4') || 'ALL SKIN TYPES';
+        const sealText = parseField('SEAL_TEXT') || 'DEDICATED TO REAL RESULTS';
+        const ctaText = parseField('CTA_TEXT') || 'ORDER NOW';
+        const closingLine = parseField('CLOSING_LINE') || 'YOUR BEST SELF STARTS HERE!';
+        const accentColor = parseField('ACCENT_COLOR') || '#d4a853';
+        const productDescription = parseField('PRODUCT_DESCRIPTION') || 'product in its packaging';
+
+        // Step 3: Generate the ad image with EXTREMELY detailed, content-rich prompt
         const quality = getQuality();
-        const imgPrompt = `Professional Instagram post ad (1080x1350 vertical) for Ponno Somaher cosmetics store. Product: ${analysis}. Price: Tk ${price}. Layout: Product hero shot on the right side. Brand name and product name as headline at top. 3-4 key benefits with small icons listed on the left side. Price "Tk ${price}" displayed prominently at the bottom. CTA button saying "SHOP NOW" or "ORDER NOW". Ponno Somaher PS monogram logo as subtle watermark in background plus small logo at bottom. Dark warm wood-textured background with diagonal line patterns and warm ambient lighting. Accent colors adapted from the product packaging. Premium, clean, professional feel. Not overcrowded.`;
+        const imgPrompt = `Create a professional product advertisement poster (1080x1350 vertical format) with this EXACT layout and content:
+
+BACKGROUND: Warm wooden surface/table in the foreground. Background shows the Ponno Somaher store interior — dark wood wall with diagonal line textures, warm ambient lighting, and the "PONNO SOMAHER" store signage softly visible. Blurred, premium atmosphere.
+
+TOP LEFT SECTION:
+- Brand logo/name: "${brandName}" in bold
+- Category text below: "${categoryText}"
+- Badge: "${badgeText}" in a colored pill/banner shape matching accent color
+
+HEADLINE (left side, large):
+- Product name: "${productName}" — MASSIVE bold text, multi-line, takes up significant space
+- Below it: "${tagline}" in elegant smaller text, accent color for one word
+
+PRODUCT IMAGE (right side):
+- The product ${productDescription} displayed prominently, large, taking up ~40% of the right side
+- Natural shadow beneath it
+- Product should look like a real photograph, sharp and detailed
+
+KEY BENEFITS SECTION (left side, below headline):
+- Header: "KEY BENEFITS" in accent-colored banner
+- 5 benefits each with a small circular line-art icon:
+  * ${benefit1}
+  * ${benefit2}
+  * ${benefit3}
+  * ${benefit4}
+  * ${benefit5}
+
+KEY INGREDIENTS SECTION (below benefits):
+- "INFUSED WITH" header
+- "${keyIngredients}" in bold
+- "${ingredientDesc}" below
+- Small product texture/swatch image next to it
+
+CIRCULAR SEAL (top right area):
+- Round badge/seal with text: "${sealText}"
+
+PRICE SECTION (bottom left):
+- "PRICE:" label
+- "${price} Tk" in MASSIVE bold numbers
+- Styled in a banner/box format
+
+BOTTOM STRIP:
+- 4 trust badges in a row (small circular icons + text labels below):
+  [${badge1}] [${badge2}] [${badge3}] [${badge4}]
+- "${ctaText} >" CTA button on the right (accent colored, rounded)
+- Below CTA: "${closingLine}" in small text
+
+COLOR SCHEME: Accent color is ${accentColor}. Use it for banners, highlights, badge colors, and CTA button. White text on dark areas. Dark text where needed for contrast.
+
+CRITICAL: Include ALL text exactly as specified. This is a text-heavy informational ad poster, NOT a minimal artistic image. Every benefit, every label, every badge must be readable and present. The layout must be DENSE with information like a professional product brochure.`;
+
         const result = await generateImage(imgPrompt, '1024x1536', quality);
         trackCost(result.model === 'gpt-image-1' ? 'image_gpt' : 'image_dalle', { quality, size: '1024x1536', mode: 'quickad' });
         imageHtml = `<div class="quickad-image-result"><img src="${result.data}" alt="Generated Ad"><div class="result-actions"><button class="btn btn-sm btn-secondary download-img">Download Image</button></div></div>`;
